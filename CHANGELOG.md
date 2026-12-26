@@ -9,6 +9,27 @@ and uses it as the GitHub Release body, so every released version needs a
 
 ## [Unreleased]
 
+## [1.0.3] — 2026-12-26
+
+### Changed
+
+- **Loan Statement of Account** (« Relevé de compte du prêt »): opening balance, one running balance per loan, closing
+  balance equal to the ledger. **Loan Outstanding Report** gives one line per loan as at a date; a written-off loan is
+  closed. **Disbursement Analysis Report** counts each amount once, over a period, with a total.
+- A disbursement entered late appears in the period it was booked, no longer in that of its value date.
+- Lending menu: the statement is added; reports on pledged securities and the retired one are taken out.
+
+### Fixed
+
+- **Bank Reconciliation Statement and Bank Clearance**: loan disbursements had the wrong sign, and repayments posted on
+  the report date were missing. The Bank Reconciliation Tool stopped with an error when a loan entry could match.
+  A Loan Refund has no clearance date and is still treated as cleared.
+- The statement and Loan Repayment and Closure were refused to a user holding only the Loan Manager role.
+
+### Removed
+
+- Past Cashflow Report is disabled, once, on existing sites (patch `report_flags_2026_12`).
+
 ## [1.0.2] — 2026-11-15
 
 ### Changed
