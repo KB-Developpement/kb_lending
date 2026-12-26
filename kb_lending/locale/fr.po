@@ -1967,7 +1967,7 @@ msgstr "Règlement intégral"
 #. Name of a report
 #: kb_lending/loan_management/report/future_cashflow_report/future_cashflow_report.json
 msgid "Future Cashflow Report"
-msgstr "Rapport des flux de trésorerie futurs"
+msgstr "Échéancier des remboursements à venir"
 
 #. Label of the grace_period_in_days (Int) field in DocType 'Loan Product'
 #: kb_lending/loan_management/doctype/loan_product/loan_product.json
@@ -2805,7 +2805,7 @@ msgstr "Paramètres d'origination de prêt"
 #. Name of a report
 #: kb_lending/loan_management/report/loan_outstanding_report/loan_outstanding_report.json
 msgid "Loan Outstanding Report"
-msgstr "Rapport du restant dû du prêt"
+msgstr "Encours des prêts"
 
 #. Label of the loan_partner (Link) field in DocType 'Loan'
 #. Label of the loan_partner (Link) field in DocType 'Loan Demand'
@@ -3037,7 +3037,7 @@ msgstr "Type de remboursement de prêt"
 #: kb_lending/loan_management/report/loan_repayment_and_closure/loan_repayment_and_closure.json
 #: kb_lending/loan_management/workspace/lending/lending.json
 msgid "Loan Repayment and Closure"
-msgstr "Remboursement et clôture du prêt"
+msgstr "Journal des remboursements de prêts"
 
 #. Header text in the Repayments Workspace
 #: kb_lending/loan_management/workspace/repayments/repayments.json
@@ -3743,7 +3743,7 @@ msgstr "Reste à payer"
 #. 'Loan Partner'
 #: kb_lending/loan_management/doctype/loan_partner/loan_partner.json
 msgid "Outstanding Principal"
-msgstr "Principal restant dû"
+msgstr "Capital restant dû"
 
 #. Option for the 'FLDG Limit Calculation Component' (Select) field in DocType
 #. 'Loan Partner'
@@ -5808,7 +5808,7 @@ msgstr "{0} doit être compris entre 1 et 99"
 #. Count format of shortcut in the Lending Workspace
 #: kb_lending/loan_management/workspace/lending/lending.json
 msgid "{} Open"
-msgstr "{} Ouvrir"
+msgstr ""
 
 #: kb_lending/loan_management/doctype/loan_balance_adjustment/loan_balance_adjustment.py:136
 msgid "{} against loan {}"
@@ -5960,7 +5960,7 @@ msgid "Loan Lead"
 msgstr "Piste de prêt"
 
 msgid "Loan Statement of Account"
-msgstr "Relevé de compte de prêt"
+msgstr "Relevé de compte du prêt"
 
 msgid "Loan Security Ledger"
 msgstr "Grand livre des garanties de prêt"

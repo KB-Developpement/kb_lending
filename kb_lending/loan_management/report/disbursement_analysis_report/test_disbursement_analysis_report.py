@@ -115,6 +115,39 @@ class TestDisbursementAnalysisReport(LendingTestSuite):
 		)
 		self.assertEqual(empty, [])
 
+	def test_disbursement_analysis_report_shows_the_amount_once_per_disbursement(self):
+		loan = create_loan(
+			"_Test Loan Customer",
+			"Term Loan Product 4",
+			100000,
+			"Repay Over Number of Periods",
+			6,
+			"Customer",
+			repayment_start_date="2024-02-05",
+			posting_date="2024-01-05",
+			rate_of_interest=10,
+		)
+		loan.submit()
+		make_loan_disbursement_entry(
+			loan.name,
+			loan.loan_amount,
+			disbursement_date="2024-01-05",
+			repayment_start_date="2024-02-05",
+			loan_disbursement_charges=[
+				{"charge": "Processing Fee", "amount": 5000},
+				{"charge": "Documentation Charge", "amount": 1000},
+			],
+		)
+
+		filters = {"company": "_Test Company", "loan": loan.name}
+		data = get_data({**filters, "from_date": "2024-01-05", "to_date": "2024-01-05"})
+		self.assertEqual(len(data), 2)
+		self.assertEqual(sum(row.get("disbursed_amount") or 0 for row in data), 100000)
+		self.assertEqual(sum(row.get("charge_amount") for row in data), 6000)
+
+		self.assertEqual(get_data({**filters, "from_date": "2024-01-06"}), [])
+		self.assertEqual(get_data({**filters, "to_date": "2024-01-04"}), [])
+
 	def test_disbursement_analysis_report_defines_columns(self):
 		columns = get_columns()
 		fieldnames = [c.get("fieldname") for c in columns]

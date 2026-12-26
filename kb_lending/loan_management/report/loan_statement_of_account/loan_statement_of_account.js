@@ -13,25 +13,24 @@ frappe.query_reports["Loan Statement of Account"] = {
 		},
 		{
 			fieldname: "applicant_type",
-			label: __("Applicant Type"),
+			label: __("Borrower Type"),
 			fieldtype: "Select",
-			options: ["Customer", "Employee"],
-			reqd: 1,
-			default: "Customer",
+			options: ["", "Customer", "Employee"],
 			on_change: function () {
 				frappe.query_report.set_filter_value("applicant", "");
 				frappe.query_report.set_filter_value("loan", "");
+				frappe.query_report.refresh();
 			},
 		},
 		{
 			fieldname: "applicant",
-			label: __("Applicant"),
+			label: __("Borrower"),
 			fieldtype: "Dynamic Link",
 			get_options: function () {
 				var applicant_type = frappe.query_report.get_filter_value("applicant_type");
 				var applicant = frappe.query_report.get_filter_value("applicant");
 				if (applicant && !applicant_type) {
-					frappe.throw(__("Please select Applicant Type first"));
+					frappe.throw(__("Please select the borrower type first"));
 				}
 				return applicant_type;
 			},
@@ -44,6 +43,7 @@ frappe.query_reports["Loan Statement of Account"] = {
 			get_query: function () {
 				let filters = {
 					company: frappe.query_report.get_filter_value("company"),
+					docstatus: 1,
 				};
 				let applicant = frappe.query_report.get_filter_value("applicant");
 				if (applicant) {
@@ -80,4 +80,12 @@ frappe.query_reports["Loan Statement of Account"] = {
 			default: "Detailed",
 		},
 	],
+
+	formatter: function (value, row, column, data, default_formatter) {
+		value = default_formatter(value, row, column, data);
+		if (data && data.summary_row && value) {
+			value = `<b>${value}</b>`;
+		}
+		return value;
+	},
 };

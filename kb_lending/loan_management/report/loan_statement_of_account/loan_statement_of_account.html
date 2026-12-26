@@ -43,112 +43,79 @@
 
 <br>
 <div style="font-family:Arial">
-	<div>
-		<div class="title-letter-spacing" style="text-align:center; font-size:15px; text-decoration:underline;">
-			<b>
-				{%= __("LOAN STATEMENT OF ACCOUNT") %}
-				{% if (filters.applicant) { %}
-					<br>{%= filters.applicant %}
-				{% } %}
-			</b>
+	<div style="text-align:center;">
+		<div class="title-letter-spacing" style="font-size:15px; text-decoration:underline; text-transform:uppercase;">
+			<b>{%= __("Loan Statement of Account") %}</b>
 		</div>
-		<div style="text-align:center; font-size:13px;">
-			<b>
-				{%= __("{0} to {1}", [frappe.datetime.str_to_user(filters.from_date), frappe.datetime.str_to_user(filters.to_date)]) %}
-			</b>
+		<div style="font-size:13px;"><b>{%= frappe.utils.escape_html(filters.company || "") %}</b></div>
+		<div style="font-size:13px;">
+			{%= __("Period from {0} to {1}", [frappe.datetime.str_to_user(filters.from_date), frappe.datetime.str_to_user(filters.to_date)]) %}
 		</div>
-		<div style="text-align:center; font-size:12px; margin-top:4px; color:#555;">
-			{% if (filters.loan) { %}
-				{%= __("Loan") %}: {%= filters.loan %}&nbsp;&nbsp;
-			{% } %}
-			{% if (filters.loan_product) { %}
-				{%= __("Loan Product") %}: {%= filters.loan_product %}
-			{% } %}
-		</div>
-		<br>
 	</div>
 
-	<table style="width:100%; font-size:11px; border-collapse:collapse;">
-		<thead>
-			<tr class="title-letter-spacing" style="text-align:center; font-weight:bold;">
-				<td style="border:1.5px solid black; width:7em;">{%= __("Date").toLocaleUpperCase() %}</td>
-				<td style="border:1.5px solid black;">{%= __("Transaction Type").toLocaleUpperCase() %}</td>
-				{% if (filters.group_by !== "Grouped") { %}
-					<td style="border:1.5px solid black;">{%= __("Transaction").toLocaleUpperCase() %}</td>
-				{% } %}
-				<td style="border:1.5px solid black;">{%= __("Loan").toLocaleUpperCase() %}</td>
-				<td style="border:1.5px solid black; width:9em;">{%= __("Debit").toLocaleUpperCase() %}</td>
-				<td style="border:1.5px solid black; width:9em;">{%= __("Credit").toLocaleUpperCase() %}</td>
-				<td style="border:1.5px solid black; width:10em;">{%= __("Balance").toLocaleUpperCase() %}</td>
-			</tr>
-		</thead>
-		<tbody>
-			{% for(var i=0, l=data.length; i<l; i++) { %}
-				<tr>
-					<td style="text-align:center; border:1px dotted black;">
-						{%= frappe.datetime.str_to_user(data[i].posting_date) %}
-					</td>
-					<td style="border-right:1px dotted black; border-bottom:1px dotted black;">
-						{%= data[i].transaction_type %}
-					</td>
-					{% if (filters.group_by !== "Grouped") { %}
-						<td style="border-right:1px dotted black; border-bottom:1px dotted black;">
-							{%= data[i].transaction_name || "" %}
-						</td>
-					{% } %}
-					<td style="border-right:1px dotted black; border-bottom:1px dotted black;">
-						{%= data[i].loan || "" %}
-					</td>
-					<td style="text-align:right; border-right:1px dotted black; border-bottom:1px dotted black;">
-						{% if (data[i].debit) { %}
-							{%= format_currency(data[i].debit, data[i].currency) %}
-						{% } %}
-					</td>
-					<td style="text-align:right; border-right:1px dotted black; border-bottom:1px dotted black;">
-						{% if (data[i].credit) { %}
-							{%= format_currency(data[i].credit, data[i].currency) %}
-						{% } %}
-					</td>
-					<td style="text-align:right; border-right:1px dotted black; border-bottom:1px dotted black;">
-						{%= format_currency(data[i].balance, data[i].currency) %}
-					</td>
-				</tr>
-			{% } %}
-		</tbody>
-	</table>
+	{% var borrower = null; %}
+	{% for(var i=0, l=data.length; i<l; i++) { %}
+		{% var row = data[i]; %}
 
-	{% if (data.length) { %}
-		<div style="margin-top:15px; font-size:12px;">
-			<table style="width:40%; float:right; border-collapse:collapse;">
-				{%
-					var total_debit = 0, total_credit = 0;
-					for (var i = 0; i < data.length; i++) {
-						total_debit += data[i].debit || 0;
-						total_credit += data[i].credit || 0;
-					}
-					var closing_balance = data[data.length - 1].balance || 0;
-				%}
-				<tr style="font-weight:bold; border-top:2px solid black;">
-					<td style="padding:4px;">{%= __("Total Debit") %}</td>
-					<td style="text-align:right; padding:4px;">
-						{%= format_currency(total_debit, data[0].currency) %}
-					</td>
-				</tr>
-				<tr style="font-weight:bold;">
-					<td style="padding:4px;">{%= __("Total Credit") %}</td>
-					<td style="text-align:right; padding:4px;">
-						{%= format_currency(total_credit, data[0].currency) %}
-					</td>
-				</tr>
-				<tr style="font-weight:bold; border-top:2px solid black;">
-					<td style="padding:4px;">{%= __("Closing Balance") %}</td>
-					<td style="text-align:right; padding:4px;">
-						{%= format_currency(closing_balance, data[0].currency) %}
-					</td>
-				</tr>
+		{% if (row.summary_row === "opening") { %}
+			{% if (borrower !== null && borrower !== row.applicant) { %}
+				<div class="page-break"></div>
+			{% } %}
+			{% borrower = row.applicant; %}
+			<div style="font-size:12px; margin-top:15px; margin-bottom:5px;">
+				{%= __("Borrower") %} : <b>{%= frappe.utils.escape_html(row.applicant_name || "") %}</b>
+				({%= row.applicant || "" %})&nbsp;&nbsp;
+				{%= __("Loan") %} : <b>{%= row.loan %}</b>
+			</div>
+			<table style="width:100%; font-size:11px; border-collapse:collapse;">
+				<thead>
+					<tr style="text-align:center; font-weight:bold;">
+						<td style="border:1.5px solid black; width:7em;">{%= __("Date") %}</td>
+						<td style="border:1.5px solid black;">{%= __("Transaction Type") %}</td>
+						{% if (filters.group_by !== "Grouped") { %}
+							<td style="border:1.5px solid black; width:12em;">{%= __("Transaction") %}</td>
+						{% } %}
+						<td style="border:1.5px solid black; width:10em;">{%= __("Debit") %}</td>
+						<td style="border:1.5px solid black; width:10em;">{%= __("Credit") %}</td>
+						<td style="border:1.5px solid black; width:11em;">{%= __("Balance") %}</td>
+					</tr>
+				</thead>
+				<tbody>
+		{% } %}
+
+		{% if (row.summary_row === "grand_total") { %}
+			<table style="width:100%; font-size:11px; border-collapse:collapse; margin-top:15px;">
+				<tbody>
+		{% } %}
+
+		<tr {% if (row.summary_row) { %}style="font-weight:bold;"{% } %}>
+			<td style="text-align:center; border:1px dotted black; width:7em;">
+				{%= row.posting_date ? frappe.datetime.str_to_user(row.posting_date) : "" %}
+			</td>
+			<td style="border:1px dotted black;">
+				{%= frappe.utils.escape_html(row.transaction_type || "") %}
+				{% if (row.remarks) { %}
+					<br><span style="color:#555;">{%= frappe.utils.escape_html(row.remarks) %}</span>
+				{% } %}
+			</td>
+			{% if (filters.group_by !== "Grouped") { %}
+				<td style="border:1px dotted black; width:12em;">{%= row.transaction_name || "" %}</td>
+			{% } %}
+			<td style="text-align:right; border:1px dotted black; width:10em;">
+				{%= row.debit ? format_currency(row.debit, row.currency) : "" %}
+			</td>
+			<td style="text-align:right; border:1px dotted black; width:10em;">
+				{%= row.credit ? format_currency(row.credit, row.currency) : "" %}
+			</td>
+			<td style="text-align:right; border:1px dotted black; width:11em;">
+				{%= format_currency(row.balance, row.currency) %}
+			</td>
+		</tr>
+
+		{% if (row.summary_row === "closing" || row.summary_row === "grand_total") { %}
+				</tbody>
 			</table>
-			<div style="clear:both;"></div>
-		</div>
+		{% } %}
 	{% } %}
 
 	<p class="text-right text-muted" style="margin-top:20px;">

@@ -49,3 +49,4 @@ kb_lending.patches.v1_0.update_value_date_in_pending_doctypes
 kb_lending.patches.v16_0.add_enable_loan_accounting_field
 kb_lending.patches.v16_0.update_is_invoice_generated_field
 kb_lending.patches.v16_0.harmonize_fr_loan_terms
+kb_lending.patches.v16_0.report_flags_2026_12

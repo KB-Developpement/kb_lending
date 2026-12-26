@@ -12,12 +12,17 @@ frappe.query_reports["Loan Outstanding Report"] = {
 			"reqd": 1
 		},
 		{
-			"fieldname":"applicant_type",
-			"label": __("Applicant Type"),
-			"fieldtype": "Select",
-			"options": ["Customer", "Employee"],
+			"fieldname":"as_on_date",
+			"label": __("As on Date"),
+			"fieldtype": "Date",
+			"default": frappe.datetime.get_today(),
 			"reqd": 1,
-			"default": "Customer",
+		},
+		{
+			"fieldname":"applicant_type",
+			"label": __("Borrower Type"),
+			"fieldtype": "Select",
+			"options": ["", "Customer", "Employee"],
 			on_change: function() {
 				frappe.query_report.set_filter_value('applicant', "");
 				frappe.query_report.set_filter_value('loan_product', "");
@@ -28,13 +33,13 @@ frappe.query_reports["Loan Outstanding Report"] = {
 		},
 		{
 			"fieldname": "applicant",
-			"label": __("Applicant"),
+			"label": __("Borrower"),
 			"fieldtype": "Dynamic Link",
 			"get_options": function() {
 				var applicant_type = frappe.query_report.get_filter_value('applicant_type');
 				var applicant = frappe.query_report.get_filter_value('applicant');
 				if(applicant && !applicant_type) {
-					frappe.throw(__("Please select Applicant Type first"));
+					frappe.throw(__("Please select the borrower type first"));
 				}
 				return applicant_type;
 			},
@@ -89,6 +94,7 @@ frappe.query_reports["Loan Outstanding Report"] = {
 						company: company,
 						docstatus: 1,
 						loan_product: loan_product || undefined,
+						applicant: frappe.query_report.get_filter_value("applicant") || undefined,
 					},
 				};
 			},
@@ -115,6 +121,18 @@ frappe.query_reports["Loan Outstanding Report"] = {
 					},
 				};
 			},
+		},
+		{
+			"fieldname": "show_disbursements",
+			"label": __("Detail by Disbursement"),
+			"fieldtype": "Check",
+			"default": 0,
+		},
+		{
+			"fieldname": "include_closed",
+			"label": __("Include Closed and Written Off Loans"),
+			"fieldtype": "Check",
+			"default": 0,
 		},
 	],
 };

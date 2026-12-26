@@ -152,3 +152,49 @@ Loan Officer,Chargé de prêts,
 Loan Processor,Chargé du traitement des prêts,
 Loan Appraiser,Évaluateur de prêts,
 Loan Underwriter,Analyste crédit,
+Borrower,Emprunteur
+Borrower Name,Nom de l'emprunteur
+Borrower Type,Type d'emprunteur
+Principal Portion,Capital
+Interest Portion,Intérêts
+Penalties and Charges,Pénalités et frais
+Installment Amount,Montant de l'échéance
+Installments,Échéances
+Due and Unpaid,Échue impayée
+Upcoming,À venir
+Unpaid Installments,Échéances impayées
+Hide Unpaid Installments,Masquer les échéances impayées
+Detailed,Détaillé
+By Month,Par mois
+Principal Repaid,Capital remboursé
+Interest Paid,Intérêts payés
+Total Repaid,Total remboursé
+Principal Due and Unpaid,Capital échu impayé
+Interest Due and Unpaid,Intérêts échus impayés
+Installments Paid,Échéances payées
+Installments Raised,Échéances émises
+Number of Installments,Nombre d'échéances
+Monthly Installment,Mensualité
+Last Due Date,Dernière échéance
+Detail by Disbursement,Détail par décaissement
+Include Closed Loans,Inclure les prêts clôturés
+Please select the borrower type first,Veuillez d'abord sélectionner le type d'emprunteur
+Amount Payable,Montant exigible
+Penalties Paid,Pénalités payées
+Charges Paid,Frais payés
+From Value Date,Du (date de valeur)
+To Value Date,Au (date de valeur)
+Installment Interest,Intérêts de l'échéance
+Interest Due,Intérêts échus
+Late Payment Penalty,Pénalités de retard
+Charges: {0},Frais : {0}
+Principal: {0},Capital : {0}
+Interest: {0},Intérêts : {0}
+Penalties: {0},Pénalités : {0}
+Overpaid: {0},Trop-perçu : {0}
+Small Balance Waived,Solde minime abandonné
+Refund to the Borrower,Restitution à l'emprunteur
+Total of All Loans,Total de tous les prêts
+Include Closed and Written Off Loans,Inclure les prêts clôturés ou passés en perte
+Period from {0} to {1},Période du {0} au {1}
+Disbursement Analysis Report,État des décaissements de prêts

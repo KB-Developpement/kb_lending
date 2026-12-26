@@ -10,7 +10,7 @@
  "idx": 0,
  "is_standard": "Yes",
  "letterhead": null,
- "modified": "2025-08-21 15:12:11.648960",
+ "modified": "2026-12-27 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Loan Management",
  "name": "Future Cashflow Report",
@@ -19,6 +19,10 @@
  "ref_doctype": "Loan",
  "report_name": "Future Cashflow Report",
  "report_type": "Script Report",
- "roles": [],
+ "roles": [
+  {
+   "role": "Loan Manager"
+  }
+ ],
  "timeout": 0
 }

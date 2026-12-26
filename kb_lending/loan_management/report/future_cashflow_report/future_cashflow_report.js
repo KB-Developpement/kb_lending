@@ -13,10 +13,56 @@ frappe.query_reports["Future Cashflow Report"] = {
 		},
 		{
 			"fieldname": "as_on_date",
-			"label": __("As on Date"),
+			"label": __("From Date"),
 			"fieldtype": "Date",
 			"default": frappe.datetime.get_today(),
 			"reqd": 1,
+		},
+		{
+			"fieldname": "to_date",
+			"label": __("To Date"),
+			"fieldtype": "Date",
+		},
+		{
+			"fieldname": "applicant_type",
+			"label": __("Borrower Type"),
+			"fieldtype": "Select",
+			"options": ["", "Customer", "Employee"],
+			on_change: function() {
+				frappe.query_report.set_filter_value("applicant", "");
+				frappe.query_report.set_filter_value("loan", "");
+				frappe.query_report.refresh();
+			}
+		},
+		{
+			"fieldname": "applicant",
+			"label": __("Borrower"),
+			"fieldtype": "Dynamic Link",
+			"get_options": function() {
+				let applicant_type = frappe.query_report.get_filter_value("applicant_type");
+				let applicant = frappe.query_report.get_filter_value("applicant");
+				if (applicant && !applicant_type) {
+					frappe.throw(__("Please select the borrower type first"));
+				}
+				return applicant_type;
+			},
+			"get_query": function() {
+				let applicant_type = frappe.query_report.get_filter_value("applicant_type");
+				let company = frappe.query_report.get_filter_value("company");
+
+				if (applicant_type === "Employee") {
+					return {
+						filters: {
+							company: company
+						}
+					};
+				}
+				return {};
+			},
+			on_change: function() {
+				frappe.query_report.set_filter_value("loan", "");
+				frappe.query_report.refresh();
+			}
 		},
 		{
 			"fieldname": "loan_product",
@@ -44,11 +90,13 @@ frappe.query_reports["Future Cashflow Report"] = {
 			get_query: () => {
 				let company = frappe.query_report.get_filter_value("company");
 				let loan_product = frappe.query_report.get_filter_value("loan_product");
+				let applicant = frappe.query_report.get_filter_value("applicant");
 				return {
 					filters: {
 						company: company,
 						docstatus: 1,
 						loan_product: loan_product || undefined,
+						applicant: applicant || undefined,
 					},
 				};
 			},
@@ -71,6 +119,19 @@ frappe.query_reports["Future Cashflow Report"] = {
 					},
 				};
 			},
+		},
+		{
+			"fieldname": "view",
+			"label": __("View"),
+			"fieldtype": "Select",
+			"options": ["Detailed", "By Month"],
+			"default": "Detailed",
+		},
+		{
+			"fieldname": "hide_unpaid",
+			"label": __("Hide Unpaid Installments"),
+			"fieldtype": "Check",
+			"default": 0,
 		},
 	],
 };

@@ -3,14 +3,41 @@
 
 import frappe
 from frappe import _
-from frappe.utils import flt, getdate
+from frappe.utils import add_days, add_months, cint, flt, fmt_money, getdate, nowdate
+
+from kb_lending.loan_management.report.loan_outstanding_report.loan_outstanding_report import (
+	get_applicant_names,
+)
+
+# Repayment documents that leave the borrower's balance unchanged: a capitalization moves an amount due
+# into the principal, a recovery concerns a loan that the write off already took out of the balance.
+NEUTRAL_REPAYMENT_TYPES = (
+	"Interest Capitalization",
+	"Penalty Capitalization",
+	"Charges Capitalization",
+	"Principal Capitalization",
+	"Write Off Recovery",
+	"Write Off Settlement",
+)
 
 
 def execute(filters=None):
+	filters = frappe._dict(filters or {})
+	set_default_filters(filters)
 	validate_filters(filters)
 	columns = get_columns(filters)
 	data = get_data(filters)
 	return columns, data
+
+
+def set_default_filters(filters):
+	# A run scheduled by e-mail has no browser to fill in the defaults
+	if not filters.get("company"):
+		filters.company = frappe.defaults.get_user_default("Company")
+	if not filters.get("to_date"):
+		filters.to_date = nowdate()
+	if not filters.get("from_date"):
+		filters.from_date = add_months(filters.to_date, -12)
 
 
 def validate_filters(filters):
@@ -28,7 +55,7 @@ def get_columns(filters):
 			"label": _("Transaction Type"),
 			"fieldtype": "Data",
 			"fieldname": "transaction_type",
-			"width": 150,
+			"width": 230,
 		},
 	]
 
@@ -38,7 +65,7 @@ def get_columns(filters):
 			"fieldtype": "Dynamic Link",
 			"fieldname": "transaction_name",
 			"options": "transaction_doctype",
-			"width": 200,
+			"width": 130,
 		})
 
 	columns.extend([
@@ -49,6 +76,14 @@ def get_columns(filters):
 			"options": "Loan",
 			"width": 180,
 		},
+		{
+			"label": _("Borrower"),
+			"fieldtype": "Dynamic Link",
+			"fieldname": "applicant",
+			"options": "applicant_type",
+			"width": 120,
+		},
+		{"label": _("Borrower Name"), "fieldtype": "Data", "fieldname": "applicant_name", "width": 170},
 		{
 			"label": _("Debit ({0})").format(default_currency),
 			"fieldtype": "Currency",
@@ -70,12 +105,12 @@ def get_columns(filters):
 			"options": "currency",
 			"width": 140,
 		},
-		{"label": _("Remarks"), "fieldtype": "Data", "fieldname": "remarks", "width": 200},
+		{"label": _("Remarks"), "fieldtype": "Data", "fieldname": "remarks", "width": 280},
 		{
+			# not a link: a loan manager may not hold the right to read currencies
 			"label": _("Currency"),
-			"fieldtype": "Link",
+			"fieldtype": "Data",
 			"fieldname": "currency",
-			"options": "Currency",
 			"width": 80,
 			"hidden": 1,
 		},
@@ -86,39 +121,161 @@ def get_columns(filters):
 			"width": 0,
 			"hidden": 1,
 		},
+		{
+			"label": _("Borrower Type"),
+			"fieldtype": "Data",
+			"fieldname": "applicant_type",
+			"width": 0,
+			"hidden": 1,
+		},
 	])
 
 	return columns
 
 
 def get_data(filters):
+	"""One statement per loan: opening balance, movements of the period, total and closing balance."""
 	default_currency = frappe.get_cached_value("Company", filters.get("company"), "default_currency")
-	entries = []
+	loans = get_loans(filters)
+	if not loans:
+		return []
 
-	entries.extend(get_disbursement_entries(filters))
-	entries.extend(get_repayment_entries(filters))
-	entries.extend(get_demand_entries(filters))
+	from_date = getdate(filters.get("from_date"))
+	opening_balances = {}
+	entries_by_loan = {}
+	for entry in get_entries([loan.name for loan in loans], getdate(filters.get("to_date"))):
+		if entry["posting_date"] < from_date:
+			opening_balances[entry["loan"]] = (
+				opening_balances.get(entry["loan"], 0) + entry["debit"] - entry["credit"]
+			)
+		else:
+			entries_by_loan.setdefault(entry["loan"], []).append(entry)
 
-	entries.sort(key=lambda x: (getdate(x["posting_date"]), x.get("_sort_order", 0)))
+	data = []
+	closing_rows = []
+	for loan in loans:
+		entries = entries_by_loan.get(loan.name, [])
+		opening = flt(opening_balances.get(loan.name), get_precision())
+		if not entries and not opening and not filters.get("loan"):
+			# nothing happened in the period and nothing was due before it
+			continue
 
-	if filters.get("group_by") == "Grouped":
-		entries = group_entries(entries)
+		totals = get_totals(opening, entries)
+		if filters.get("group_by") == "Grouped":
+			entries = group_entries(entries)
 
-	# compute running balance
-	balance = 0
+		statement = get_result_as_list(
+			[totals.opening, *entries, totals.total, totals.closing], default_currency
+		)
+		for row in statement:
+			row.update(
+				loan=loan.name,
+				applicant_type=loan.applicant_type,
+				applicant=loan.applicant,
+				applicant_name=loan.applicant_name,
+			)
+
+		data.extend(statement)
+		closing_rows.append(totals.closing)
+
+	if len(closing_rows) > 1:
+		data.append(get_grand_total(closing_rows, default_currency))
+
+	return data
+
+
+def get_loans(filters):
+	conditions = {"company": filters.get("company"), "docstatus": 1}
+
+	for fieldname in ("applicant_type", "applicant", "loan_product"):
+		if filters.get(fieldname):
+			conditions[fieldname] = filters.get(fieldname)
+
+	if filters.get("loan"):
+		conditions["name"] = filters.get("loan")
+
+	loans = frappe.get_list(
+		"Loan",
+		filters=conditions,
+		fields=["name", "applicant_type", "applicant"],
+		order_by="posting_date asc, name asc",
+		limit_page_length=0,
+	)
+
+	applicant_names = get_applicant_names({(loan.applicant_type, loan.applicant) for loan in loans})
+	for loan in loans:
+		loan.applicant_name = applicant_names.get((loan.applicant_type, loan.applicant)) or loan.applicant
+
+	# the loans of a borrower follow each other
+	loans.sort(key=lambda loan: ((loan.applicant_name or "").lower(), loan.applicant or ""))
+	return loans
+
+
+def get_precision():
+	return cint(frappe.db.get_default("currency_precision")) or 2
+
+
+def get_totals_dict():
+	return frappe._dict(
+		opening=frappe._dict(
+			transaction_type=_("Balance Brought Forward"), debit=0.0, credit=0.0, summary_row="opening"
+		),
+		total=frappe._dict(transaction_type=_("Total"), debit=0.0, credit=0.0, summary_row="total"),
+		closing=frappe._dict(
+			transaction_type=_("Closing (Opening + Total)"), debit=0.0, credit=0.0, summary_row="closing"
+		),
+	)
+
+
+def get_totals(opening_balance, entries):
+	totals = get_totals_dict()
+
+	for key in ("opening", "closing"):
+		if opening_balance < 0:
+			totals[key].credit = abs(opening_balance)
+		else:
+			totals[key].debit = opening_balance
+
 	for entry in entries:
-		balance += flt(entry.get("debit")) - flt(entry.get("credit"))
-		entry["balance"] = balance
-		entry["currency"] = default_currency
-		entry.pop("_sort_order", None)
+		for key in ("total", "closing"):
+			totals[key].debit += flt(entry.get("debit"))
+			totals[key].credit += flt(entry.get("credit"))
 
-	return entries
+	return totals
+
+
+def get_grand_total(closing_rows, currency):
+	return frappe._dict(
+		transaction_type=_("Total of All Loans"),
+		debit=sum(row.debit for row in closing_rows),
+		credit=sum(row.credit for row in closing_rows),
+		balance=sum(row.balance for row in closing_rows),
+		currency=currency,
+		summary_row="grand_total",
+	)
+
+
+def get_result_as_list(data, currency):
+	precision = get_precision()
+	balance = 0
+
+	for d in data:
+		if d.get("summary_row"):
+			balance = 0
+
+		balance = flt(balance + flt(d.get("debit")) - flt(d.get("credit")), precision)
+		d["balance"] = balance
+		d["currency"] = currency
+		d.pop("_sort_order", None)
+
+	return data
 
 
 def group_entries(entries):
+	"""Merges the movements of the same day, type and loan."""
 	grouped = {}
 	for entry in entries:
-		key = (str(entry["posting_date"]), entry["transaction_type"], entry["loan"])
+		key = (str(getdate(entry["posting_date"])), entry["transaction_type"], entry["loan"])
 		if key not in grouped:
 			grouped[key] = {
 				"posting_date": entry["posting_date"],
@@ -137,164 +294,189 @@ def group_entries(entries):
 	return result
 
 
-def get_filter_conditions(filters):
-	conditions = {"company": filters.get("company"), "docstatus": 1}
+def get_entries(loans, to_date):
+	"""All the movements of the loans up to a date, oldest first."""
+	entries = [
+		*get_disbursement_entries(loans, to_date),
+		*get_demand_entries(loans, to_date),
+		*get_adjustment_entries(loans, to_date),
+		*get_repayment_entries(loans, to_date),
+		*get_write_off_entries(loans, to_date),
+		*get_refund_entries(loans, to_date),
+	]
+	entries.sort(key=lambda x: (x["posting_date"], x["_sort_order"]))
+	return entries
 
-	if filters.get("applicant"):
-		conditions["applicant"] = filters.get("applicant")
 
-	if filters.get("applicant_type"):
-		conditions["applicant_type"] = filters.get("applicant_type")
-
-	if filters.get("loan_product"):
-		conditions["loan_product"] = filters.get("loan_product")
-
-	return conditions
-
-
-def get_disbursement_entries(filters):
-	conditions = get_filter_conditions(filters)
-	conditions["disbursement_date"] = ["between", [filters["from_date"], filters["to_date"]]]
-
-	if filters.get("loan"):
-		conditions["against_loan"] = filters["loan"]
-
-	disbursements = frappe.get_all(
-		"Loan Disbursement",
-		filters=conditions,
-		fields=[
-			"disbursement_date as posting_date",
-			"name",
-			"against_loan as loan",
-			"disbursed_amount",
+def get_documents(doctype, loan_field, date_field, loans, to_date, fields, conditions=None):
+	return frappe.get_all(
+		doctype,
+		filters=[
+			["docstatus", "=", 1],
+			[loan_field, "in", loans],
+			# some of these dates carry a time of day
+			[date_field, "<", add_days(to_date, 1)],
+			*(conditions or []),
 		],
+		fields=["name", f"{loan_field} as loan", f"{date_field} as posting_date", *fields],
+		order_by=f"{date_field} asc, creation asc",
+	)
+
+
+def get_entry(doctype, document, transaction_type, sort_order, debit=0, credit=0, remarks=""):
+	return {
+		"posting_date": getdate(document.posting_date),
+		"transaction_type": transaction_type,
+		"transaction_doctype": doctype,
+		"transaction_name": document.name,
+		"loan": document.loan,
+		"debit": flt(debit),
+		"credit": flt(credit),
+		"remarks": remarks,
+		"_sort_order": sort_order,
+	}
+
+
+def get_disbursement_entries(loans, to_date):
+	doctype = "Loan Disbursement"
+	return [
+		get_entry(doctype, d, _("Disbursement"), 0, debit=d.disbursed_amount)
+		for d in get_documents(
+			doctype, "against_loan", "disbursement_date", loans, to_date, ["disbursed_amount"]
+		)
+	]
+
+
+def get_demand_entries(loans, to_date):
+	doctype = "Loan Demand"
+	demands = get_documents(
+		doctype,
+		"loan",
+		"demand_date",
+		loans,
+		to_date,
+		["demand_type", "demand_subtype", "demand_amount"],
+		# the principal is already on the statement since the disbursement
+		[["demand_subtype", "!=", "Principal"]],
 	)
 
 	entries = []
-	for d in disbursements:
+	for d in demands:
+		# interest of the broken period is withheld from the amount paid out: called and paid at once
+		paid_at_source = d.demand_amount if d.demand_type == "BPI" else 0
 		entries.append(
-			{
-				"posting_date": d.posting_date,
-				"transaction_type": _("Disbursement"),
-				"transaction_doctype": "Loan Disbursement",
-				"transaction_name": d.name,
-				"loan": d.loan,
-				"debit": flt(d.disbursed_amount),
-				"credit": 0,
-				"remarks": "",
-				"_sort_order": 0,
-			}
+			get_entry(
+				doctype, d, get_demand_label(d), 1, debit=d.demand_amount, credit=paid_at_source
+			)
 		)
 
 	return entries
 
 
-def get_repayment_entries(filters):
-	conditions = get_filter_conditions(filters)
-	conditions["posting_date"] = ["between", [filters["from_date"], filters["to_date"]]]
+def get_demand_label(demand):
+	if demand.demand_type == "BPI":
+		return _("Broken Period Interest")
+	if demand.demand_type == "Charges":
+		return _("Charges: {0}").format(_(demand.demand_subtype))
+	if demand.demand_subtype == "Interest":
+		return _("Installment Interest") if demand.demand_type == "EMI" else _("Interest Due")
+	if demand.demand_subtype == "Penalty":
+		return _("Late Payment Penalty")
+	return _(demand.demand_subtype or demand.demand_type)
 
-	if filters.get("loan"):
-		conditions["against_loan"] = filters["loan"]
 
-	repayments = frappe.get_all(
-		"Loan Repayment",
-		filters=conditions,
-		fields=[
-			"posting_date",
-			"name",
-			"against_loan as loan",
+def get_adjustment_entries(loans, to_date):
+	doctype = "Loan Balance Adjustment"
+	entries = []
+	for d in get_documents(
+		doctype, "loan", "posting_date", loans, to_date, ["adjustment_type", "amount", "remarks"]
+	):
+		side = "debit" if d.adjustment_type == "Debit Adjustment" else "credit"
+		entries.append(
+			get_entry(doctype, d, _(d.adjustment_type), 2, remarks=d.remarks or "", **{side: d.amount})
+		)
+
+	return entries
+
+
+def get_repayment_entries(loans, to_date):
+	doctype = "Loan Repayment"
+	repayments = get_documents(
+		doctype,
+		"against_loan",
+		"value_date",
+		loans,
+		to_date,
+		[
 			"repayment_type",
 			"principal_amount_paid",
 			"total_interest_paid",
 			"total_penalty_paid",
 			"total_charges_paid",
+			"excess_amount",
 			"amount_paid",
 		],
 	)
 
 	entries = []
 	for r in repayments:
-		breakdown = []
-		if flt(r.principal_amount_paid):
-			breakdown.append(_("Principal: {0}").format(flt(r.principal_amount_paid, 2)))
-		if flt(r.total_interest_paid):
-			breakdown.append(_("Interest: {0}").format(flt(r.total_interest_paid, 2)))
-		if flt(r.total_penalty_paid):
-			breakdown.append(_("Penalty: {0}").format(flt(r.total_penalty_paid, 2)))
-		if flt(r.total_charges_paid):
-			breakdown.append(_("Charges: {0}").format(flt(r.total_charges_paid, 2)))
-
-		remarks = r.repayment_type
-		if breakdown:
-			remarks += " (" + ", ".join(breakdown) + ")"
-
+		is_neutral = r.repayment_type in NEUTRAL_REPAYMENT_TYPES
 		entries.append(
-			{
-				"posting_date": r.posting_date,
-				"transaction_type": r.repayment_type or _("Repayment"),
-				"transaction_doctype": "Loan Repayment",
-				"transaction_name": r.name,
-				"loan": r.loan,
-				"debit": 0,
-				"credit": flt(r.amount_paid),
-				"remarks": remarks,
-				"_sort_order": 2,
-			}
+			get_entry(
+				doctype,
+				r,
+				_(r.repayment_type) if r.repayment_type else _("Repayment"),
+				3,
+				debit=r.amount_paid if is_neutral else 0,
+				credit=r.amount_paid,
+				remarks=get_breakdown(r),
+			)
 		)
+
+		if flt(r.excess_amount) < 0 and not is_neutral:
+			# the loan was closed although a small amount was missing
+			entries.append(
+				get_entry(doctype, r, _("Small Balance Waived"), 3, credit=abs(flt(r.excess_amount)))
+			)
 
 	return entries
 
 
-def get_demand_entries(filters):
-	conditions = {"docstatus": 1, "company": filters.get("company")}
-	conditions["demand_date"] = ["between", [filters["from_date"], filters["to_date"]]]
+def get_breakdown(repayment):
+	breakdown = []
+	for label, amount in (
+		(_("Principal: {0}"), repayment.principal_amount_paid),
+		(_("Interest: {0}"), repayment.total_interest_paid),
+		(_("Penalties: {0}"), repayment.total_penalty_paid),
+		(_("Charges: {0}"), repayment.total_charges_paid),
+		(_("Overpaid: {0}"), max(flt(repayment.excess_amount), 0)),
+	):
+		if flt(amount):
+			breakdown.append(label.format(fmt_money(amount, 2)))
 
-	if filters.get("applicant"):
-		conditions["applicant"] = filters.get("applicant")
+	return " ; ".join(breakdown)
 
-	if filters.get("applicant_type"):
-		conditions["applicant_type"] = filters.get("applicant_type")
 
-	if filters.get("loan"):
-		conditions["loan"] = filters["loan"]
+def get_write_off_entries(loans, to_date):
+	doctype = "Loan Write Off"
+	return [
+		get_entry(doctype, d, _("Loan Write Off"), 4, credit=d.write_off_amount)
+		for d in get_documents(doctype, "loan", "value_date", loans, to_date, ["write_off_amount"])
+	]
 
-	if filters.get("loan_product"):
-		conditions["loan_product"] = filters.get("loan_product")
 
-	# exclude principal EMI demands since disbursements already capture the debit
-	conditions["demand_subtype"] = ["!=", "Principal"]
-
-	demands = frappe.get_all(
-		"Loan Demand",
-		filters=conditions,
-		fields=[
-			"demand_date as posting_date",
-			"name",
+def get_refund_entries(loans, to_date):
+	doctype = "Loan Refund"
+	return [
+		get_entry(doctype, d, _("Refund to the Borrower"), 5, debit=d.refund_amount)
+		for d in get_documents(
+			doctype,
 			"loan",
-			"demand_type",
-			"demand_subtype",
-			"demand_amount",
-		],
-	)
-
-	entries = []
-	for d in demands:
-		demand_label = d.demand_type
-		if d.demand_subtype:
-			demand_label += " - " + d.demand_subtype
-
-		entries.append(
-			{
-				"posting_date": d.posting_date,
-				"transaction_type": demand_label,
-				"transaction_doctype": "Loan Demand",
-				"transaction_name": d.name,
-				"loan": d.loan,
-				"debit": flt(d.demand_amount),
-				"credit": 0,
-				"remarks": "",
-				"_sort_order": 1,
-			}
+			"value_date",
+			loans,
+			to_date,
+			["refund_amount"],
+			# the security deposit is held apart from the balance of the loan
+			[["is_security_amount_refund", "=", 0]],
 		)
-
-	return entries
+	]

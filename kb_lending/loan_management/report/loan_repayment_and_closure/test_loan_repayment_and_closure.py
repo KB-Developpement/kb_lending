@@ -50,3 +50,12 @@ class TestLoanRepaymentAndClosure(LendingTestSuite):
 		for key, value in expected_data.items():
 			self.assertEqual(row.get(key), value)
 		self.assertGreaterEqual(frappe.utils.flt(row.get("amount_paid")), 15000)
+
+		# the period is read on the value date, both days included
+		filters = {"company": "_Test Company", "loan": loan.name}
+		_, data = execute({**filters, "from_date": "2024-02-05", "to_date": "2024-02-05"})
+		self.assertEqual(len(data), 1)
+		_, data = execute({**filters, "from_date": "2024-03-01", "to_date": "2024-03-31"})
+		self.assertFalse(data)
+		_, data = execute({**filters, "applicant_type": "Employee"})
+		self.assertFalse(data)

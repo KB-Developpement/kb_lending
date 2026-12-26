@@ -5,9 +5,19 @@ import frappe
 from frappe import _
 from frappe.query_builder import DocType
 from frappe.query_builder.functions import Coalesce
+from frappe.utils import getdate
+
+from kb_lending.loan_management.report.loan_outstanding_report.loan_outstanding_report import (
+	get_applicant_names,
+)
 
 
 def execute(filters=None):
+	filters = frappe._dict(filters or {})
+	# A run scheduled by e-mail has no browser to fill in the default
+	if not filters.get("company"):
+		filters.company = frappe.defaults.get_user_default("Company")
+
 	columns = get_columns()
 	data = get_data(filters)
 	return columns, data
@@ -16,28 +26,29 @@ def execute(filters=None):
 def get_columns():
 	return [
 		{
-			"label": _("Loan Account"),
+			"label": _("Loan"),
 			"fieldname": "loan_account",
 			"fieldtype": "Link",
 			"options": "Loan",
 			"width": 180,
 		},
 		{
-			"label": _("Loan Disbursement ID"),
+			"label": _("Loan Disbursement"),
 			"fieldname": "loan_disbursement_id",
 			"fieldtype": "Link",
 			"options": "Loan Disbursement",
 			"width": 180,
 		},
 		{
-			"label": _("Applicant"),
+			"label": _("Borrower"),
 			"fieldname": "applicant",
 			"fieldtype": "Dynamic Link",
 			"options": "applicant_type",
 			"width": 150,
 		},
+		{"label": _("Borrower Name"), "fieldname": "applicant_name", "fieldtype": "Data", "width": 180},
 		{
-			"label": _("Applicant Type"),
+			"label": _("Borrower Type"),
 			"fieldname": "applicant_type",
 			"fieldtype": "Data",
 			"width": 120,
@@ -47,12 +58,14 @@ def get_columns():
 			"fieldname": "tranche_number",
 			"fieldtype": "Int",
 			"width": 120,
+			"disable_total": 1,
 		},
 		{
 			"label": _("Interest Rate"),
 			"fieldname": "interest_rate",
 			"fieldtype": "Percent",
 			"width": 120,
+			"disable_total": 1,
 		},
 		{
 			"label": _("Maturity Date"),
@@ -70,6 +83,7 @@ def get_columns():
 			"label": _("Disbursed Amount"),
 			"fieldname": "disbursed_amount",
 			"fieldtype": "Currency",
+			"options": "currency",
 			"width": 140,
 		},
 		{
@@ -82,12 +96,24 @@ def get_columns():
 			"label": _("Charge Amount"),
 			"fieldname": "charge_amount",
 			"fieldtype": "Currency",
+			"options": "currency",
 			"width": 140,
+		},
+		{
+			# not a link: a loan manager may not hold the right to read currencies
+			"label": _("Currency"),
+			"fieldname": "currency",
+			"fieldtype": "Data",
+			"hidden": 1,
 		},
 	]
 
 
 def get_data(filters):
+	from_date, to_date = filters.get("from_date"), filters.get("to_date")
+	if from_date and to_date and getdate(from_date) > getdate(to_date):
+		frappe.throw(_("From Date cannot be after To Date"))
+
 	LoanDisbursement = DocType("Loan Disbursement")
 	Loan = DocType("Loan")
 	LoanDisbursementCharge = DocType("Loan Disbursement Charge")
@@ -137,12 +163,57 @@ def get_data(filters):
 		query = query.where(Loan.name == filters.get("loan"))
 	if filters.get("loan_disbursement"):
 		query = query.where(LoanDisbursement.name == filters.get("loan_disbursement"))
+	if from_date:
+		query = query.where(LoanDisbursement.disbursement_date >= getdate(from_date))
+	if to_date:
+		query = query.where(LoanDisbursement.disbursement_date <= getdate(to_date))
 
 	query = query.orderby(
 		LoanDisbursement.against_loan,
 		LoanDisbursement.disbursement_date,
 		LoanDisbursement.tranche_number,
 		LoanDisbursement.creation,
+		LoanDisbursement.name,
+		LoanDisbursementCharge.idx,
 	)
 
-	return query.run(as_dict=True)
+	data = query.run(as_dict=True)
+	set_details(data, filters.get("company"))
+	return data
+
+
+def set_details(data, company):
+	applicant_names = get_applicant_names({(row.applicant_type, row.applicant) for row in data})
+	loan_maturity_dates = get_loan_maturity_dates({row.loan_account for row in data if not row.maturity_date})
+	currency = frappe.get_cached_value("Company", company, "default_currency") if company else None
+
+	previous_disbursement = None
+	for row in data:
+		row.applicant_name = applicant_names.get((row.applicant_type, row.applicant))
+		row.maturity_date = row.maturity_date or loan_maturity_dates.get(row.loan_account)
+		row.currency = currency
+
+		# one row per charge: the amount paid out is shown once, so that the column can be added up
+		if row.loan_disbursement_id == previous_disbursement:
+			row.disbursed_amount = None
+		previous_disbursement = row.loan_disbursement_id
+
+
+def get_loan_maturity_dates(loans):
+	"""Returns {loan: maturity date of its active schedule}.
+
+	The schedule of a tranche is replaced when the next one is paid out: the tranche is then repaid
+	on the schedule of the loan.
+	"""
+	if not loans:
+		return {}
+
+	return dict(
+		frappe.get_all(
+			"Loan Repayment Schedule",
+			filters={"loan": ("in", list(loans)), "docstatus": 1, "status": "Active"},
+			fields=["loan", "maturity_date"],
+			order_by="creation",
+			as_list=True,
+		)
+	)

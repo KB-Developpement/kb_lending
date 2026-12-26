@@ -122,4 +122,4 @@ def get_data(filters) -> list[list]:
 
 			d["balance_qty"] = balance_qty
 
-	return sorted(result, key=lambda x: x.date)
+	return sorted(result, key=lambda x: (x.date is not None, x.date))
